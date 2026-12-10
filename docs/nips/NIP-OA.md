@@ -127,6 +127,10 @@ The route is exempt from community membership, since the agent key has none yet.
 
 ### Relay Checks
 
+A relay MAY restrict which keys may sign a request.
+It then refuses any other request signer before the checks below, including a retry of an existing binding; a refused retry leaves the binding's state unchanged.
+A relay that serves the route lists `buzz-agent-delegation` in its NIP-11 `supported_extensions`.
+
 The relay checks, in one transaction:
 
 1. The group is a live group in this community: not archived and not deleted.
@@ -134,11 +138,12 @@ The relay checks, in one transaction:
 3. The agent key is fresh: no personal owner, no community or channel membership, not archived, and not banned or timed out.
 
 A new binding returns `201`.
-Binding the same key to the same group again returns `200` with the same binding and receipt, even for a new request.
+An authorized retry of an active binding to the same group returns `200` with the same binding and receipt, even for a new request; freshness (check 3) applies only to a new binding.
 Refusals carry an `error` code:
 
 | Status | Code | Meaning |
 |---|---|---|
+| 403 | `delegation_not_allowed` | The relay restricts who may sign, and this request signer is not allowed |
 | 403 | `not_group_member` | The creator holds no qualifying role on the group |
 | 403 | `group_unavailable` | The group is missing, archived or deleted, or the binding is suspended |
 | 403 | `agent_key_not_fresh` | The key already has an owner, membership or restriction |

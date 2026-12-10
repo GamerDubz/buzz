@@ -78,6 +78,9 @@ pub async fn bind_agent(
         nostr::Timestamp::now().as_secs(),
     )
     .map_err(|reason| api_error(StatusCode::BAD_REQUEST, &reason))?;
+    if !delegation_allowed(&state.config, &request.pubkey) {
+        return Err(api_error(StatusCode::FORBIDDEN, DELEGATION_NOT_ALLOWED));
+    }
     let outcome = state
         .db
         .bind_agent_to_group(
@@ -94,6 +97,18 @@ pub async fn bind_agent(
         .await
         .map_err(|e| internal_error(&format!("agent binding: {e}")))?;
     answer(&state, &tenant, outcome).await
+}
+
+/// Refusal code when `BUZZ_AGENT_DELEGATION_OWNERS` does not list the signer.
+pub(crate) const DELEGATION_NOT_ALLOWED: &str = "delegation_not_allowed";
+
+/// Whether this relay lets `signer` delegate an agent: always when no
+/// delegation owners are configured, otherwise only a listed owner.
+fn delegation_allowed(config: &crate::config::Config, signer: &nostr::PublicKey) -> bool {
+    config
+        .agent_delegation_owners
+        .as_ref()
+        .is_none_or(|owners| owners.contains(signer))
 }
 
 /// Answer a refusal with its status, or a binding with 201 when it is new and

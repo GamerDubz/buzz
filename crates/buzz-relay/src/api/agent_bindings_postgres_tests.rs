@@ -192,6 +192,67 @@ async fn a_bind_needs_the_agents_proof_and_a_members_recent_request() {
     );
 }
 
+/// With `BUZZ_AGENT_DELEGATION_OWNERS` set, only a listed signer binds. An
+/// unlisted one is refused with `delegation_not_allowed` before any group
+/// check and records nothing; a listed non-member still gets
+/// `not_group_member`, so the list grants nothing. Once the signer leaves the
+/// list, its retry is refused while the binding stays active.
+/// Mutation: drop the `delegation_allowed` check from `bind_agent` → RED.
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn only_a_listed_delegation_owner_binds() {
+    let (owner, member, listed, agent) = (
+        Keys::generate(),
+        Keys::generate(),
+        Keys::generate(),
+        Keys::generate(),
+    );
+    let outsider = Keys::generate();
+    let mut bindings = Bindings::new(&owner, &[&member, &listed], true).await;
+    let restrict = |bindings: &mut Bindings, owners: &[&Keys]| {
+        let mut state = (*bindings.state).clone();
+        Arc::make_mut(&mut state.config).agent_delegation_owners =
+            Some(owners.iter().map(|k| k.public_key()).collect());
+        bindings.state = Arc::new(state);
+    };
+    restrict(&mut bindings, &[&listed, &outsider]);
+
+    for (signer, code) in [
+        (&member, "delegation_not_allowed"),
+        (&Keys::generate(), "delegation_not_allowed"),
+        (&outsider, "not_group_member"),
+    ] {
+        let (status, json) = bindings
+            .submit(&agent, &bindings.request(signer, &agent, 0))
+            .await;
+        assert_eq!(
+            (status, json["error"].as_str()),
+            (StatusCode::FORBIDDEN, Some(code))
+        );
+    }
+    let (status, json) = bindings
+        .submit(&agent, &bindings.request(&listed, &agent, 0))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{json}");
+
+    restrict(&mut bindings, &[&outsider]);
+    let (status, json) = bindings
+        .submit(&agent, &bindings.request(&listed, &agent, 0))
+        .await;
+    assert_eq!(
+        (status, json["error"].as_str()),
+        (StatusCode::FORBIDDEN, Some("delegation_not_allowed"))
+    );
+    restrict(&mut bindings, &[&listed]);
+    let (status, json) = bindings
+        .submit(&agent, &bindings.request(&listed, &agent, 0))
+        .await;
+    assert_eq!(
+        (status, &json["binding"]["state"]),
+        (StatusCode::OK, &json!("active"))
+    );
+}
+
 /// A group member binds a fresh key over HTTP: 201 with the relay-signed
 /// receipt, then 200 with the same receipt on a retry. A reused proof is
 /// refused. Community members read the receipt by `#d` and by `#a`, and

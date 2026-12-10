@@ -18,6 +18,22 @@ group in which the caller is an owner, admin or member, and any community
 member can create a group. Restricting group creation alone is not enough,
 because groups that already exist would still be eligible.
 
+## Restrict who may bind
+
+`BUZZ_AGENT_DELEGATION_OWNERS` is a comma-separated list of hex pubkeys. When
+it is set, the route refuses any request whose signer is not listed, with
+`403 delegation_not_allowed`, before the binding transaction. Unset lets any
+signer the other checks accept bind. A blank or malformed value fails startup.
+
+The list restricts only the request signer. A listed signer still binds to
+any group the other checks accept, so it does not replace the
+provisioned-group gate above. Existing bindings are unaffected when a key
+leaves the list; only its new requests are refused.
+
+While bindings are on, the relay's NIP-11 document lists
+`buzz-agent-delegation` in `supported_extensions`. Clients offer shared agents
+only where it does.
+
 ## Why the order matters
 
 The binding is enforced by every writer that reads the table:
@@ -46,8 +62,10 @@ table leaves its rows behind (see the tenant-table rules in
 4. In production, also deploy binding-aware admission on every relay, and a
    bind route that accepts only groups provisioned for shared agents (see
    above). Until both ship, turn bindings on only in a test deployment.
-5. Set `BUZZ_AGENT_BINDINGS=true` on every relay.
-6. Check it: bind one key, confirm that a personal claim of that key is
+5. Where only a provisioning service may bind, set
+   `BUZZ_AGENT_DELEGATION_OWNERS` to its key on every relay first.
+6. Set `BUZZ_AGENT_BINDINGS=true` on every relay.
+7. Check it: bind one key, confirm that a personal claim of that key is
    refused and, in production, that an ordinary invite claim by it is
    refused, then delete a test community that has a binding and confirm the
    row is gone.
